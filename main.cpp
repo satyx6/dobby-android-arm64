@@ -6,6 +6,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <unistd.h>
 #include "dobby.h"
 
 #define LOG_TAG "SATYAM_CHEAT"
@@ -13,6 +14,7 @@
 
 struct Vector3 { float x, y, z; };
 
+// Hamesha ON
 static bool g_Aimbot = true;
 static bool g_Headshot = true;
 static bool g_EspBox = true;
@@ -21,6 +23,7 @@ static bool g_HealthEsp = true;
 
 static uintptr_t g_base = 0;
 
+// Offsets
 #define OFF_NPCRegistry_Start             0x1C21BC0
 #define OFF_PlayerCharacter_Update        0x1B17C8C
 #define OFF_FPSPlayer_ApplyDamage         0x1B0B778
@@ -34,6 +37,10 @@ static uintptr_t g_base = 0;
 #define OFF_CharacterDamage_myTransform   0xE8
 #define OFF_CharacterDamage_ragdoll       0x88
 #define OFF_PlayerChar_SmoothMouseLook    0x78
+#define OFF_SmoothMouseLook_rotX          0x58
+#define OFF_SmoothMouseLook_rotY          0x5C
+#define OFF_SmoothMouseLook_recoilX       0xA8
+#define OFF_SmoothMouseLook_recoilY       0xAC
 
 typedef void* (*get_main_Injected_t)();
 typedef void (*WorldToScreen_Injected_t)(void* _unity_self, Vector3* pos, int eye, Vector3* ret);
@@ -83,9 +90,15 @@ static void PlayerCharacter_Update_Hook(void* __this) {
     }
     if (!g_CameraMain && fn_get_main) g_CameraMain = fn_get_main();
 
+    // Aimbot: recoil zero
+    if (g_SmoothMouseLook) {
+        *(float*)((uintptr_t)g_SmoothMouseLook + OFF_SmoothMouseLook_recoilX) = 0.0f;
+        *(float*)((uintptr_t)g_SmoothMouseLook + OFF_SmoothMouseLook_recoilY) = 0.0f;
+    }
+
     if (g_NPCRegistry && g_CameraMain && fn_world_to_screen && fn_get_position) {
         static int frame = 0;
-        if (++frame % 120 == 0) {
+        if (++frame % 60 == 0) {
             void* list = *(void**)((uintptr_t)g_NPCRegistry + OFF_NPCRegistry_Npcs);
             if (list) {
                 void** items = *(void***)((uintptr_t)list + 0x10);
@@ -128,7 +141,12 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void* reserved) {
         fclose(f);
     }
     
-    g_base = get_library_base("libil2cpp.so");
+    // Wait karo jab tak libil2cpp.so load na ho
+    for (int i = 0; i < 100; i++) {
+        g_base = get_library_base("libil2cpp.so");
+        if (g_base) break;
+        usleep(100000);
+    }
     
     f = fopen("/storage/emulated/0/Download/jni_test.txt", "a");
     if (f) {
