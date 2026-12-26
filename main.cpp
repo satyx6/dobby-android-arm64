@@ -13,7 +13,7 @@
 
 struct Vector3 { float x, y, z; };
 
-// Hamesha ON (No Toggle)
+// Always ON (No Toggle)
 static bool g_Aimbot = true;
 static bool g_Headshot = true;
 static bool g_EspBox = true;
@@ -22,10 +22,23 @@ static bool g_HealthEsp = true;
 
 static uintptr_t g_base = 0;
 
-// Log file path (Android 10+ safe)
-#define LOG_PATH "/storage/emulated/0/Android/data/com.devgame66.csshot/files/cheat_log.txt"
+// Log paths (try in order)
+static const char* LOG_PATHS[] = {
+    "/storage/emulated/0/Android/data/com.devgame66.csshot/files/cheat_log.txt",
+    "/storage/emulated/0/Download/cheat_log.txt",
+    "/sdcard/cheat_log.txt"
+};
 
-// Offsets (Offset wale, RVA nahi)
+static FILE* open_log(const char* mode) {
+    FILE* f = nullptr;
+    for (int i = 0; i < 3; i++) {
+        f = fopen(LOG_PATHS[i], mode);
+        if (f) return f;
+    }
+    return nullptr;
+}
+
+// Offsets (Offset wale)
 #define OFF_NPCRegistry_Start             0x1C21BC0
 #define OFF_PlayerCharacter_Update        0x1B17C8C
 #define OFF_FPSPlayer_ApplyDamage         0x1B0B778
@@ -84,6 +97,8 @@ static uintptr_t get_library_base(const char* lib_name) {
 static void NPCRegistry_Start_Hook(void* __this) {
     g_NPCRegistry = __this;
     LOGI("NPCRegistry Instance: %p", __this);
+    FILE* f = open_log("a");
+    if (f) { fprintf(f, "NPCRegistry Instance: %p\n", __this); fclose(f); }
     if (orig_Start) orig_Start(__this);
 }
 
@@ -101,7 +116,7 @@ static void PlayerCharacter_Update_Hook(void* __this) {
             if (list) {
                 void** items = *(void***)((uintptr_t)list + 0x10);
                 int size = *(int*)((uintptr_t)list + 0x18);
-                FILE* f = fopen(LOG_PATH, "a");
+                FILE* f = open_log("a");
                 if (f) fprintf(f, "Enemies: %d\n", size);
                 for (int i = 0; i < size && i < 32; i++) {
                     void* ai = items[i];
@@ -132,18 +147,16 @@ static void FPSPlayer_ApplyDamage_Hook(void* __this, float damage, int targetId,
     if (orig_ApplyDamage) orig_ApplyDamage(__this, damage, targetId, attacker, isMelee, killType);
 }
 
-__attribute__((constructor))
-void init_cheat() {
+extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void* reserved) {
     g_base = get_library_base("libil2cpp.so");
 
-    // Log file banao
-    FILE* f = fopen(LOG_PATH, "w");
+    FILE* f = open_log("w");
     if (f) {
-        fprintf(f, "libil2cpp base = 0x%lx\n", (unsigned long)g_base);
+        fprintf(f, "JNI_OnLoad called!\nlibil2cpp base = 0x%lx\n", (unsigned long)g_base);
         fclose(f);
     }
 
-    if (!g_base) return;
+    if (!g_base) return JNI_VERSION_1_6;
 
     fn_get_main = (get_main_Injected_t)(g_base + OFF_Camera_get_main_Inj);
     fn_world_to_screen = (WorldToScreen_Injected_t)(g_base + OFF_Camera_WorldToScreen_Inj);
@@ -153,9 +166,10 @@ void init_cheat() {
     DobbyHook((void*)(g_base + OFF_PlayerCharacter_Update), (void*)PlayerCharacter_Update_Hook, (void**)&orig_Update);
     DobbyHook((void*)(g_base + OFF_FPSPlayer_ApplyDamage), (void*)FPSPlayer_ApplyDamage_Hook, (void**)&orig_ApplyDamage);
 
-    f = fopen(LOG_PATH, "a");
+    f = open_log("a");
     if (f) {
-        fprintf(f, "All Hooks Installed!\n");
+        fprintf(f, "Hooks Installed via JNI_OnLoad!\n");
         fclose(f);
     }
+    return JNI_VERSION_1_6;
 }
