@@ -23,12 +23,12 @@ static bool g_HealthEsp = true;
 static uintptr_t g_base = 0;
 
 // Offsets (Aapke dump.cs se exact)
-#define OFF_NPCRegistry_Start             0x1C25BC0
-#define OFF_PlayerCharacter_Update        0x1B1BC8C
-#define OFF_FPSPlayer_ApplyDamage         0x1B0F778
-#define OFF_Transform_get_position_Inj    0x3A158E8
-#define OFF_Camera_get_main_Inj           0x39D9E68
-#define OFF_Camera_WorldToScreen_Inj      0x39D9804
+#define OFF_NPCRegistry_Start             0x1C21BC0
+#define OFF_PlayerCharacter_Update        0x1B17C8C
+#define OFF_FPSPlayer_ApplyDamage         0x1B0B778
+#define OFF_Transform_get_position_Inj    0x3A118E8
+#define OFF_Camera_get_main_Inj           0x39D5E68
+#define OFF_Camera_WorldToScreen_Inj      0x39D5804
 
 #define OFF_NPCRegistry_Npcs              0x28
 #define OFF_NPCRegistry_FPSWalker         0x20
