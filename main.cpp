@@ -22,7 +22,10 @@ static bool g_HealthEsp = true;
 
 static uintptr_t g_base = 0;
 
-// Offsets (Aapke dump.cs se exact)
+// Log file path (Android 10+ safe)
+#define LOG_PATH "/storage/emulated/0/Android/data/com.devgame66.csshot/files/cheat_log.txt"
+
+// Offsets (Offset wale, RVA nahi)
 #define OFF_NPCRegistry_Start             0x1C21BC0
 #define OFF_PlayerCharacter_Update        0x1B17C8C
 #define OFF_FPSPlayer_ApplyDamage         0x1B0B778
@@ -98,7 +101,7 @@ static void PlayerCharacter_Update_Hook(void* __this) {
             if (list) {
                 void** items = *(void***)((uintptr_t)list + 0x10);
                 int size = *(int*)((uintptr_t)list + 0x18);
-                FILE* f = fopen("/sdcard/cheat_log.txt", "a");
+                FILE* f = fopen(LOG_PATH, "a");
                 if (f) fprintf(f, "Enemies: %d\n", size);
                 for (int i = 0; i < size && i < 32; i++) {
                     void* ai = items[i];
@@ -133,7 +136,8 @@ __attribute__((constructor))
 void init_cheat() {
     g_base = get_library_base("libil2cpp.so");
 
-    FILE* f = fopen("/sdcard/cheat_log.txt", "w");
+    // Log file banao
+    FILE* f = fopen(LOG_PATH, "w");
     if (f) {
         fprintf(f, "libil2cpp base = 0x%lx\n", (unsigned long)g_base);
         fclose(f);
@@ -149,8 +153,8 @@ void init_cheat() {
     DobbyHook((void*)(g_base + OFF_PlayerCharacter_Update), (void*)PlayerCharacter_Update_Hook, (void**)&orig_Update);
     DobbyHook((void*)(g_base + OFF_FPSPlayer_ApplyDamage), (void*)FPSPlayer_ApplyDamage_Hook, (void**)&orig_ApplyDamage);
 
+    f = fopen(LOG_PATH, "a");
     if (f) {
-        f = fopen("/sdcard/cheat_log.txt", "a");
         fprintf(f, "All Hooks Installed!\n");
         fclose(f);
     }
