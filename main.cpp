@@ -22,7 +22,7 @@ static bool g_HealthEsp = true;
 
 static uintptr_t g_base = 0;
 
-// ✅ RVA OFFSETS (FIXED)
+// RVA OFFSETS
 #define OFF_NPCRegistry_Start             0x1C25BC0
 #define OFF_PlayerCharacter_Update        0x1B1BC8C
 #define OFF_FPSPlayer_ApplyDamage         0x1B0F778
@@ -73,16 +73,47 @@ static uintptr_t get_library_base(const char* lib_name) {
     return base;
 }
 
-// ✅ TEST: Hook called check
+// START HOOK: Npcs list aur HP check karega
 static void NPCRegistry_Start_Hook(void* __this) {
     FILE* tf = fopen("/storage/emulated/0/Download/start_called.txt", "w");
     if (tf) { fprintf(tf, "Start hook called! this=%p\n", __this); fclose(tf); }
     
     g_NPCRegistry = __this;
+    
+    if (__this) {
+        FILE* f = fopen("/storage/emulated/0/Download/hook_log.txt", "a");
+        if (f) fprintf(f, "=== NPCRegistry_Start ===\n");
+        
+        void* list = *(void**)((uintptr_t)__this + 0x28);
+        if (f) fprintf(f, "list = %p\n", list);
+        
+        if (list) {
+            void** items = *(void***)((uintptr_t)list + 0x10);
+            int size = *(int*)((uintptr_t)list + 0x18);
+            if (f) fprintf(f, "items = %p, size = %d\n", items, size);
+            
+            if (items && size > 0) {
+                for (int i = 0; i < size && i < 32; i++) {
+                    void* ai = items[i];
+                    if (f) fprintf(f, "AI[%d] = %p\n", i, ai);
+                    if (!ai) continue;
+                    
+                    void* charDmg = *(void**)((uintptr_t)ai + 0x78);
+                    if (f) fprintf(f, "  charDmg = %p\n", charDmg);
+                    if (!charDmg) continue;
+                    
+                    float hp = *(float*)((uintptr_t)charDmg + 0x40);
+                    if (f) fprintf(f, "  HP = %.1f\n", hp);
+                }
+            }
+        }
+        if (f) fclose(f);
+    }
+    
     if (orig_Start) orig_Start(__this);
 }
 
-// ✅ TEST: Hook called check + ESP data
+// UPDATE HOOK: Recoil zero + ESP data
 static void PlayerCharacter_Update_Hook(void* __this) {
     static int call_count = 0;
     if (++call_count == 1) {
@@ -96,13 +127,11 @@ static void PlayerCharacter_Update_Hook(void* __this) {
     }
     if (!g_CameraMain && fn_get_main) g_CameraMain = fn_get_main();
 
-    // Recoil zero (Aimbot)
     if (g_SmoothMouseLook) {
         *(float*)((uintptr_t)g_SmoothMouseLook + OFF_SmoothMouseLook_recoilX) = 0.0f;
         *(float*)((uintptr_t)g_SmoothMouseLook + OFF_SmoothMouseLook_recoilY) = 0.0f;
     }
 
-    // ESP data
     if (g_NPCRegistry && g_CameraMain && fn_world_to_screen && fn_get_position) {
         static int frame = 0;
         if (++frame % 60 == 0) {
@@ -143,17 +172,11 @@ static void FPSPlayer_ApplyDamage_Hook(void* __this, float damage, int targetId,
 extern "C" __attribute__((visibility("default")))
 JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void* reserved) {
     FILE* f = fopen("/storage/emulated/0/Download/jni_test.txt", "w");
-    if (f) {
-        fprintf(f, "JNI_OnLoad started!\n");
-        fclose(f);
-    }
+    if (f) { fprintf(f, "JNI_OnLoad started!\n"); fclose(f); }
     
     void* h = dlopen("libil2cpp.so", RTLD_NOW | RTLD_GLOBAL);
     f = fopen("/storage/emulated/0/Download/jni_test.txt", "a");
-    if (f) {
-        fprintf(f, "dlopen result = %p\n", h);
-        fclose(f);
-    }
+    if (f) { fprintf(f, "dlopen result = %p\n", h); fclose(f); }
     
     for (int i = 0; i < 600; i++) {
         g_base = get_library_base("libil2cpp.so");
@@ -162,10 +185,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void* reserved) {
     }
     
     f = fopen("/storage/emulated/0/Download/jni_test.txt", "a");
-    if (f) {
-        fprintf(f, "libil2cpp base = 0x%lx\n", (unsigned long)g_base);
-        fclose(f);
-    }
+    if (f) { fprintf(f, "libil2cpp base = 0x%lx\n", (unsigned long)g_base); fclose(f); }
     
     if (!g_base) return JNI_VERSION_1_6;
 
@@ -178,10 +198,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void* reserved) {
     int r3 = DobbyHook((void*)(g_base + OFF_FPSPlayer_ApplyDamage), (void*)FPSPlayer_ApplyDamage_Hook, (void**)&orig_ApplyDamage);
 
     f = fopen("/storage/emulated/0/Download/jni_test.txt", "a");
-    if (f) {
-        fprintf(f, "DobbyHook results: r1=%d r2=%d r3=%d\n", r1, r2, r3);
-        fclose(f);
-    }
+    if (f) { fprintf(f, "DobbyHook results: r1=%d r2=%d r3=%d\n", r1, r2, r3); fclose(f); }
 
     return JNI_VERSION_1_6;
 }
