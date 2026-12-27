@@ -22,12 +22,13 @@ static bool g_HealthEsp = true;
 
 static uintptr_t g_base = 0;
 
-#define OFF_NPCRegistry_Start             0x1C21BC0
-#define OFF_PlayerCharacter_Update        0x1B17C8C
-#define OFF_FPSPlayer_ApplyDamage         0x1B0B778
-#define OFF_Transform_get_position_Inj    0x3A118E8
-#define OFF_Camera_get_main_Inj           0x39D5E68
-#define OFF_Camera_WorldToScreen_Inj      0x39D5804
+// ✅ RVA OFFSETS (FIXED)
+#define OFF_NPCRegistry_Start             0x1C25BC0
+#define OFF_PlayerCharacter_Update        0x1B1BC8C
+#define OFF_FPSPlayer_ApplyDamage         0x1B0F778
+#define OFF_Transform_get_position_Inj    0x3A158E8
+#define OFF_Camera_get_main_Inj           0x39D9E68
+#define OFF_Camera_WorldToScreen_Inj      0x39D9804
 
 #define OFF_NPCRegistry_Npcs              0x28
 #define OFF_AI_CharacterDamage            0x78
@@ -35,8 +36,6 @@ static uintptr_t g_base = 0;
 #define OFF_CharacterDamage_myTransform   0xE8
 #define OFF_CharacterDamage_ragdoll       0x88
 #define OFF_PlayerChar_SmoothMouseLook    0x78
-#define OFF_SmoothMouseLook_rotX          0x58
-#define OFF_SmoothMouseLook_rotY          0x5C
 #define OFF_SmoothMouseLook_recoilX       0xA8
 #define OFF_SmoothMouseLook_recoilY       0xAC
 
@@ -74,25 +73,36 @@ static uintptr_t get_library_base(const char* lib_name) {
     return base;
 }
 
+// ✅ TEST: Hook called check
 static void NPCRegistry_Start_Hook(void* __this) {
+    FILE* tf = fopen("/storage/emulated/0/Download/start_called.txt", "w");
+    if (tf) { fprintf(tf, "Start hook called! this=%p\n", __this); fclose(tf); }
+    
     g_NPCRegistry = __this;
-    FILE* f = fopen("/storage/emulated/0/Download/hook_log.txt", "a");
-    if (f) { fprintf(f, "NPCRegistry_Start hooked: %p\n", __this); fclose(f); }
     if (orig_Start) orig_Start(__this);
 }
 
+// ✅ TEST: Hook called check + ESP data
 static void PlayerCharacter_Update_Hook(void* __this) {
+    static int call_count = 0;
+    if (++call_count == 1) {
+        FILE* tf = fopen("/storage/emulated/0/Download/update_called.txt", "w");
+        if (tf) { fprintf(tf, "Update hook called! this=%p\n", __this); fclose(tf); }
+    }
+    
     if (__this) {
         g_PlayerChar = __this;
         g_SmoothMouseLook = *(void**)((uintptr_t)__this + OFF_PlayerChar_SmoothMouseLook);
     }
     if (!g_CameraMain && fn_get_main) g_CameraMain = fn_get_main();
 
+    // Recoil zero (Aimbot)
     if (g_SmoothMouseLook) {
         *(float*)((uintptr_t)g_SmoothMouseLook + OFF_SmoothMouseLook_recoilX) = 0.0f;
         *(float*)((uintptr_t)g_SmoothMouseLook + OFF_SmoothMouseLook_recoilY) = 0.0f;
     }
 
+    // ESP data
     if (g_NPCRegistry && g_CameraMain && fn_world_to_screen && fn_get_position) {
         static int frame = 0;
         if (++frame % 60 == 0) {
