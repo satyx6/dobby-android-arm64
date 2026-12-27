@@ -27,7 +27,7 @@ static uintptr_t g_base = 0;
 #define OFF_PlayerCharacter_Update        0x1B1BC8C
 #define OFF_FPSPlayer_ApplyDamage         0x1B0F778
 #define OFF_Transform_get_position_Inj    0x3A158E8
-#define OFF_Camera_get_main_Inj           0x39D9E68
+#define OFF_Camera_get_main               0x39D9E08
 #define OFF_Camera_WorldToScreen_Inj      0x39D9804
 
 #define OFF_NPCRegistry_Npcs              0x28
@@ -39,14 +39,14 @@ static uintptr_t g_base = 0;
 #define OFF_SmoothMouseLook_recoilX       0xA8
 #define OFF_SmoothMouseLook_recoilY       0xAC
 
-typedef void* (*get_main_Injected_t)();
+typedef void* (*get_main_t)();
 typedef void (*WorldToScreen_Injected_t)(void* _unity_self, Vector3* pos, int eye, Vector3* ret);
 typedef void (*get_position_Injected_t)(void* _unity_self, Vector3* ret);
 typedef void (*Start_t)(void* __this);
 typedef void (*Update_t)(void* __this);
 typedef void (*ApplyDamage_t)(void* __this, float damage, int targetId, void* attacker, bool isMelee, int killType);
 
-static get_main_Injected_t orig_get_main = nullptr;
+static get_main_t orig_get_main = nullptr;
 static WorldToScreen_Injected_t fn_world_to_screen = nullptr;
 static get_position_Injected_t fn_get_position = nullptr;
 static Start_t orig_Start = nullptr;
@@ -73,32 +73,35 @@ static uintptr_t get_library_base(const char* lib_name) {
     return base;
 }
 
-// ===== HOOK 1: NPCRegistry_Start (Instance save) =====
+// ===== HOOK 1: NPCRegistry_Start =====
 static void NPCRegistry_Start_Hook(void* __this) {
     g_NPCRegistry = __this;
+    FILE* f = fopen("/storage/emulated/0/Download/start_called.txt", "a");
+    if (f) { fprintf(f, "Start hook: this=%p\n", __this); fclose(f); }
     if (orig_Start) orig_Start(__this);
 }
 
-// ===== HOOK 2: Camera.get_main (Har frame chalega!) =====
+// ===== HOOK 2: Camera.get_main (har frame chalta hai) =====
 static void* Camera_get_main_Hook() {
+    FILE* f = fopen("/storage/emulated/0/Download/camera_called.txt", "a");
+    if (f) { fprintf(f, "Camera called!\n"); fclose(f); }
+
     void* cam = orig_get_main ? orig_get_main() : nullptr;
     if (cam) g_CameraMain = cam;
 
     static int frame = 0;
     if (++frame % 60 == 0) {
-        FILE* f = fopen("/storage/emulated/0/Download/hook_log.txt", "a");
-        if (f) {
-            fprintf(f, "=== Frame %d ===\n", frame);
-            if (!g_NPCRegistry) fprintf(f, "g_NPCRegistry = NULL\n");
-            if (!g_CameraMain) fprintf(f, "g_CameraMain = NULL\n");
+        FILE* hf = fopen("/storage/emulated/0/Download/hook_log.txt", "a");
+        if (hf) {
+            fprintf(hf, "=== Frame %d ===\n", frame);
+            fprintf(hf, "NPCRegistry=%p CameraMain=%p\n", g_NPCRegistry, g_CameraMain);
             
             if (g_NPCRegistry && fn_get_position && fn_world_to_screen) {
                 void* list = *(void**)((uintptr_t)g_NPCRegistry + OFF_NPCRegistry_Npcs);
-                if (f) fprintf(f, "list = %p\n", list);
                 if (list) {
                     void** items = *(void***)((uintptr_t)list + 0x10);
                     int size = *(int*)((uintptr_t)list + 0x18);
-                    if (f) fprintf(f, "items = %p, size = %d\n", items, size);
+                    fprintf(hf, "list=%p items=%p size=%d\n", list, items, size);
                     
                     for (int i = 0; i < size && i < 32; i++) {
                         void* ai = items[i];
@@ -114,32 +117,31 @@ static void* Camera_get_main_Hook() {
                             fn_get_position(trans, &pos);
                             Vector3 screen{0,0,0};
                             fn_world_to_screen(g_CameraMain, &pos, 0, &screen);
-                            fprintf(f, "Enemy %d: HP=%.1f, Screen=(%.1f, %.1f)\n", i, hp, screen.x, screen.y);
+                            fprintf(hf, "Enemy %d: HP=%.1f, Screen=(%.1f, %.1f)\n", i, hp, screen.x, screen.y);
                         }
                     }
                 }
             }
-            fclose(f);
+            fclose(hf);
         }
     }
     return cam;
 }
 
-// ===== HOOK 3: PlayerCharacter_Update (Aimbot recoil zero) =====
+// ===== HOOK 3: PlayerCharacter_Update (recoil zero) =====
 static void PlayerCharacter_Update_Hook(void* __this) {
     if (__this) {
         g_PlayerChar = __this;
         g_SmoothMouseLook = *(void**)((uintptr_t)__this + OFF_PlayerChar_SmoothMouseLook);
     }
-
     if (g_SmoothMouseLook && g_Aimbot) {
         *(float*)((uintptr_t)g_SmoothMouseLook + OFF_SmoothMouseLook_recoilX) = 0.0f;
         *(float*)((uintptr_t)g_SmoothMouseLook + OFF_SmoothMouseLook_recoilY) = 0.0f;
     }
-
     if (orig_Update) orig_Update(__this);
 }
 
+// ===== HOOK 4: ApplyDamage =====
 static void FPSPlayer_ApplyDamage_Hook(void* __this, float damage, int targetId, void* attacker, bool isMelee, int killType) {
     if (orig_ApplyDamage) orig_ApplyDamage(__this, damage, targetId, attacker, isMelee, killType);
 }
@@ -171,7 +173,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void* reserved) {
     int r1 = DobbyHook((void*)(g_base + OFF_NPCRegistry_Start), (void*)NPCRegistry_Start_Hook, (void**)&orig_Start);
     int r2 = DobbyHook((void*)(g_base + OFF_PlayerCharacter_Update), (void*)PlayerCharacter_Update_Hook, (void**)&orig_Update);
     int r3 = DobbyHook((void*)(g_base + OFF_FPSPlayer_ApplyDamage), (void*)FPSPlayer_ApplyDamage_Hook, (void**)&orig_ApplyDamage);
-    int r4 = DobbyHook((void*)(g_base + OFF_Camera_get_main_Inj), (void*)Camera_get_main_Hook, (void**)&orig_get_main);
+    int r4 = DobbyHook((void*)(g_base + OFF_Camera_get_main), (void*)Camera_get_main_Hook, (void**)&orig_get_main);
 
     f = fopen("/storage/emulated/0/Download/jni_test.txt", "a");
     if (f) { fprintf(f, "DobbyHook results: r1=%d r2=%d r3=%d r4=%d\n", r1, r2, r3, r4); fclose(f); }
