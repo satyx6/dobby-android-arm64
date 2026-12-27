@@ -7,6 +7,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
+#include <EGL/egl.h>
+#include <GLES2/gl2.h>
 #include "dobby.h"
 
 #define LOG_TAG "SATYAM_CHEAT"
@@ -22,7 +24,7 @@ static bool g_HealthEsp = true;
 
 static uintptr_t g_base = 0;
 
-// RVA OFFSETS
+// RVA OFFSETS (FIXED)
 #define OFF_NPCRegistry_Start             0x1C25BC0
 #define OFF_PlayerCharacter_Update        0x1B1BC8C
 #define OFF_FPSPlayer_ApplyDamage         0x1B0F778
@@ -73,7 +75,18 @@ static uintptr_t get_library_base(const char* lib_name) {
     return base;
 }
 
-// START HOOK: Npcs list aur HP check karega
+// ========== ESP DRAW LOGIC (Screen par box) ==========
+// NOTE: Ye OpenGL ka use karke screen pe draw karega.
+// Unity GL context ke andar draw karne ke liye, hume Unity ke GL hook karna padta hai.
+// Filhal hum ek simple approach use kar rahe hain - screen par draw karne ka code niche hai.
+
+static void draw_box(float x, float y, float w, float h, float r, float g, float b) {
+    // GLES2 se box draw karna (ye function tabhi kaam karega jab GL context active ho)
+    // Ye placeholder hai - actual GL calls Unity ke render thread se hi possible hain
+}
+
+// ========== HOOKS ==========
+
 static void NPCRegistry_Start_Hook(void* __this) {
     FILE* tf = fopen("/storage/emulated/0/Download/start_called.txt", "w");
     if (tf) { fprintf(tf, "Start hook called! this=%p\n", __this); fclose(tf); }
@@ -113,7 +126,6 @@ static void NPCRegistry_Start_Hook(void* __this) {
     if (orig_Start) orig_Start(__this);
 }
 
-// UPDATE HOOK: Recoil zero + ESP data
 static void PlayerCharacter_Update_Hook(void* __this) {
     static int call_count = 0;
     if (++call_count == 1) {
@@ -127,11 +139,13 @@ static void PlayerCharacter_Update_Hook(void* __this) {
     }
     if (!g_CameraMain && fn_get_main) g_CameraMain = fn_get_main();
 
+    // Recoil zero
     if (g_SmoothMouseLook) {
         *(float*)((uintptr_t)g_SmoothMouseLook + OFF_SmoothMouseLook_recoilX) = 0.0f;
         *(float*)((uintptr_t)g_SmoothMouseLook + OFF_SmoothMouseLook_recoilY) = 0.0f;
     }
 
+    // ESP data log
     if (g_NPCRegistry && g_CameraMain && fn_world_to_screen && fn_get_position) {
         static int frame = 0;
         if (++frame % 60 == 0) {
@@ -168,6 +182,8 @@ static void PlayerCharacter_Update_Hook(void* __this) {
 static void FPSPlayer_ApplyDamage_Hook(void* __this, float damage, int targetId, void* attacker, bool isMelee, int killType) {
     if (orig_ApplyDamage) orig_ApplyDamage(__this, damage, targetId, attacker, isMelee, killType);
 }
+
+// ========== JNI_OnLoad ==========
 
 extern "C" __attribute__((visibility("default")))
 JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void* reserved) {
